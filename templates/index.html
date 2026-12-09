@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Expense Tracker</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+    form.add, form.filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 1.5rem; align-items: center; }
+    input, select { padding: 8px; border: 1px solid #bbb; border-radius: 4px; }
+    button { padding: 8px 16px; border: 0; border-radius: 4px; background: #2563eb; color: #fff; cursor: pointer; }
+    button.danger { background: #dc2626; padding: 4px 10px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 1.5rem; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #ddd; }
+    td.amount, th.amount { text-align: right; }
+    td.actions { white-space: nowrap; }
+    td.actions form { display: inline; margin: 0 0 0 8px; }
+    a { color: #2563eb; }
+    .error { color: #991b1b; background: #fee2e2; padding: 8px 12px; border-radius: 4px; margin-bottom: 1rem; }
+    .filter-box { background: #f3f4f6; padding: 12px; border-radius: 6px; margin-bottom: 1.5rem; }
+    .filter-box form { margin: 0; }
+    .bar { background: #e5e7eb; border-radius: 4px; height: 10px; width: 100%; }
+    .bar span { display: block; background: #2563eb; height: 10px; border-radius: 4px; }
+    td.bar-cell { width: 35%; }
+    .charts { display: flex; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem; }
+    .chart-card { flex: 1 1 300px; border: 1px solid #e5e7eb; border-radius: 6px; padding: 12px; }
+    .chart-card h4 { margin: 0 0 8px; }
+    .chart-box { position: relative; height: 260px; }
+  </style>
+</head>
+<body>
+  <h1>Expense Tracker</h1>
+
+  {% if error %}<div class="error">{{ error }}</div>{% endif %}
+
+  <form class="add" action="{{ url_for('add') }}" method="post">
+    <input type="number" name="amount" step="0.01" min="0.01" placeholder="Amount"
+           value="{{ form.get('amount', '') }}" required>
+    <input type="text" name="category" list="category-list" placeholder="Category"
+           value="{{ form.get('category', '') }}" required>
+    <datalist id="category-list">
+      {% for c in categories %}<option value="{{ c }}">{% endfor %}
+    </datalist>
+    <input type="date" name="date" value="{{ form.get('date', today) }}" max="{{ today }}" required>
+    <input type="text" name="note" placeholder="Note (optional)" value="{{ form.get('note', '') }}">
+    <button type="submit">Add</button>
+  </form>
+
+  <div class="filter-box">
+    <form class="filter" method="get" action="{{ url_for('home') }}">
+      <label>Month <input type="month" name="month" value="{{ month }}"></label>
+      <label>Category
+        <select name="category">
+          <option value="">All</option>
+          {% for c in categories %}
+          <option value="{{ c }}" {% if c == category %}selected{% endif %}>{{ c }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit">Filter</button>
+      <a href="{{ url_for('home') }}">Clear</a>
+    </form>
+  </div>
+
+  <h2>Total{% if month or category %} (filtered){% endif %}: ₹{{ "%.2f"|format(total) }}</h2>
+
+  {% if cat_labels or month_labels %}
+  <div class="charts">
+    <div class="chart-card">
+      <h4>Spending by category</h4>
+      <div class="chart-box"><canvas id="catChart"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <h4>Spending by month{% if category %} ({{ category }}){% endif %}</h4>
+      <div class="chart-box"><canvas id="monthChart"></canvas></div>
+    </div>
+  </div>
+  {% endif %}
+
+  <h3>By category</h3>
+  <table>
+    <tr><th>Category</th><th>Count</th><th class="amount">Total</th><th></th></tr>
+    {% for s in summary %}
+    <tr>
+      <td>{{ s["category"] }}</td>
+      <td>{{ s["count"] }}</td>
+      <td class="amount">₹{{ "%.2f"|format(s["total"]) }}</td>
+      <td class="bar-cell"><div class="bar"><span style="width: {{ '%.0f'|format(s['pct']) }}%"></span></div></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="4">Nothing to summarise yet.</td></tr>
+    {% endfor %}
+  </table>
+
+  <h3>Expenses</h3>
+  <table>
+    <tr>
+      <th>Date</th><th>Category</th><th>Note</th><th class="amount">Amount</th><th></th>
+    </tr>
+    {% for e in expenses %}
+    <tr>
+      <td>{{ e["date"] }}</td>
+      <td>{{ e["category"] }}</td>
+      <td>{{ e["note"] or "" }}</td>
+      <td class="amount">₹{{ "%.2f"|format(e["amount"]) }}</td>
+      <td class="actions">
+        <a href="{{ url_for('edit', expense_id=e['id']) }}">Edit</a>
+        <form action="{{ url_for('delete', expense_id=e['id']) }}" method="post"
+              onsubmit="return confirm('Delete this expense?');">
+          <button type="submit" class="danger">Delete</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5">No expenses match. Add one above or clear the filter.</td></tr>
+    {% endfor %}
+  </table>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script>
+    const palette = ["#2563eb", "#16a34a", "#f59e0b", "#dc2626", "#7c3aed", "#0891b2", "#db2777", "#65a30d"];
+    const catLabels = {{ cat_labels|tojson }};
+    const catValues = {{ cat_values|tojson }};
+    const monthLabels = {{ month_labels|tojson }};
+    const monthValues = {{ month_values|tojson }};
+
+    if (typeof Chart !== "undefined") {
+      if (catLabels.length) {
+        new Chart(document.getElementById("catChart"), {
+          type: "doughnut",
+          data: {
+            labels: catLabels,
+            datasets: [{
+              data: catValues,
+              backgroundColor: catLabels.map((_, i) => palette[i % palette.length])
+            }]
+          },
+          options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } } }
+        });
+      }
+      if (monthLabels.length) {
+        new Chart(document.getElementById("monthChart"), {
+          type: "bar",
+          data: {
+            labels: monthLabels,
+            datasets: [{ label: "Spent (₹)", data: monthValues, backgroundColor: "#2563eb" }]
+          },
+          options: {
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true } }
+          }
+        });
+      }
+    }
+  </script>
+</body>
+</html>
