@@ -1,12 +1,13 @@
 import math
+import os
 import sqlite3
 from datetime import date, datetime
 from flask import Flask, render_template, request, redirect, url_for, abort
 
 app = Flask(__name__)
-DATABASE = "expenses.db"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATABASE = os.path.join(BASE_DIR, "expenses.db")
 MAX_AMOUNT = 10_000_000
-
 
 def get_db():
     conn = sqlite3.connect(DATABASE)
